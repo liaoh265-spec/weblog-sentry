@@ -1,0 +1,125 @@
+# weblog-sentry
+
+用 MoonBit 写的 Web 访问日志安全分析库 + 命令行演示：解析 Nginx / Apache
+combined 格式日志，自动检测 SQL 注入、XSS、路径穿越、敏感文件探测、
+扫描器、登录爆破等可疑请求，并输出汇总报告。
+
+> A MoonBit library and CLI demo for Web access-log security analysis.
+> It parses Nginx/Apache combined logs and detects SQL injection, XSS,
+> path traversal, sensitive-file probing, scanner user-agents and
+> brute-force bursts, then prints a grouped summary report.
+> Zero dependencies — MoonBit core only.
+
+## 为什么做这个
+
+小型站点和学生项目往往没有 WAF / SIEM，攻击痕迹就躺在 access.log 里没人看。
+weblog-sentry 把最常见的 Web 攻击特征做成一组命名规则，跑一遍日志就能回答
+三个问题：**有没有人打我、用什么手法、从哪个 IP 来的**。MoonBit 生态里
+加密库已经不少，但日志安全分析这块还是空白，这个项目正好补上。
+
+## 功能
+
+- **解析** combined 格式：IP、时间、方法、路径、协议、状态码、字节数、
+  referer、user-agent；格式损坏的行会被跳过并计数，不会让整个分析崩掉
+- **路径归一化**：百分号解码两次（防双重编码绕过，如 `%252e%252e%252f`）、
+  反斜杠折叠、转小写后再匹配规则
+- **单请求规则**（见下表）
+- **聚合规则**：同一 IP 大量 401/403/404（爆破/探测）、大量 5xx（fuzzing）
+- **报告**：总行数 / 解析成功 / 损坏行、按规则和严重程度分组的发现数、
+  攻击 IP 排行、逐条明细
+
+## 检测规则
+
+| 规则 | 严重程度 | 说明 |
+|---|---|---|
+| `sql-injection` | critical | union select、or 1=1、sleep(、information_schema 等 |
+| `xss` | high | `<script`、onerror=、javascript:、document.cookie 等 |
+| `path-traversal` | high | `../`、/etc/passwd、/proc/self/ 等 |
+| `sensitive-file-probe` | medium | .env、.git/config、wp-admin、phpmyadmin、id_rsa 等 |
+| `scanner-user-agent` | medium | sqlmap、nikto、nmap、gobuster、nuclei、wpscan 等 |
+| `dangerous-method` | medium | TRACE / CONNECT |
+| `error-burst` | high | 同一 IP 的 401/403/404 达到阈值（默认 8） |
+| `server-error-cluster` | low | 同一 IP 的 5xx 达到阈值（默认 5） |
+| `unusual-method` | low | 不在常见方法列表里的 HTTP 方法 |
+
+阈值可通过 `Config` 调整（`analyze_with_config`）。
+
+## 运行
+
+需要 [MoonBit 工具链](https://www.moonbitlang.com/download/)。
+
+```bash
+# 跑演示（分析内置样例日志，与 examples/access.log 内容一致）
+moon run cmd/main
+
+# 跑单元测试
+moon test
+
+# 只做类型检查
+moon check
+```
+
+演示输出（节选）：
+
+```
+=== weblog-sentry report ===
+lines: 24  parsed: 22  malformed: 2
+findings: 12
+
+-- findings by rule --
+[critical] sql-injection           2
+[high]     error-burst             1
+[high]     path-traversal          1
+[high]     xss                     1
+[medium]   scanner-user-agent      2
+[medium]   sensitive-file-probe    4
+[medium]   dangerous-method        1
+
+-- top offending IPs --
+198.51.100.25     5 findings
+203.0.113.66      3 findings
+...
+```
+
+## 作为库使用
+
+```moonbit
+let report = @sentry.analyze_text(log_text)
+println(@sentry.render_report(report))
+
+// 或者逐行分析、自定义阈值
+let config = { error_burst_threshold: 5, server_error_threshold: 3 }
+let report2 = @sentry.analyze_with_config(lines, config)
+```
+
+主要 API：`parse_line`、`parse_lines`、`percent_decode`、`normalize_path`、
+`check_entry`、`analyze`、`analyze_text`、`analyze_with_config`、
+`findings_by_rule`、`top_offenders`、`render_report`。
+
+## 项目结构
+
+```
+weblog-sentry/
+├── moon.mod                  # 模块元数据
+├── moon.pkg                  # 根包（无外部依赖）
+├── types.mbt                 # LogEntry / Finding / Report / Config
+├── text.mbt                  # 字符串工具、百分号解码、路径归一化
+├── parse.mbt                 # combined 日志解析器
+├── rules.mbt                 # 检测规则与聚合分析
+├── report.mbt                # 报告分组、排行与渲染
+├── sample.mbt                # 内置样例日志
+├── weblog_sentry_wbtest.mbt  # 单元测试
+├── cmd/main/                 # 演示 CLI（moon run cmd/main）
+└── examples/access.log       # 样例日志文件
+```
+
+## 路线图
+
+- [ ] 从文件 / stdin 读取日志（等 core 文件 IO 稳定后接入）
+- [ ] JSON 报告输出，方便接其他工具
+- [ ] 时间窗口内的爆破检测（现在是全量计数）
+- [ ] 更多规则：命令注入、SSRF、文件上传绕过、异常 referer
+
+## License
+
+MIT

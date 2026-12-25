@@ -1,0 +1,5 @@
+import {
+  "liaoh265-spec/weblog-sentry" as @sentry,
+}
+
+pkgtype(kind: "executable")
