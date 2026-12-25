@@ -1,5 +1,5 @@
 import {
-  "liaoh265-spec/weblog-sentry" as @sentry,
+  "liaoh265-spec/weblog-sentry" @sentry,
 }
 
 pkgtype(kind: "executable")
