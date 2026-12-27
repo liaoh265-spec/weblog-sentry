@@ -51,14 +51,14 @@ weblog-sentry 把最常见的 Web 攻击特征做成一组命名规则，跑一�
 需要 [MoonBit 工具链](https://www.moonbitlang.com/download/)，
 **moonc 版本不低于 1.0.0-rc3**（可用 `moon version --all` 查看）。
 
-作为库加入你的 MoonBit 项目（发布到
-[mooncakes.io](https://mooncakes.io) 后可用）：
+已发布到 [mooncakes.io](https://mooncakes.io/docs/liaoh265-spec/weblog-sentry)
+（liaoh265-spec/weblog-sentry 0.1.0）。作为库加入你的 MoonBit 项目：
 
 ```bash
 moon add liaoh265-spec/weblog-sentry
 ```
 
-在此之前，也可以克隆本仓库后在本地直接运行 / 引用：
+也可以克隆本仓库后在本地直接运行 / 引用：
 
 ```bash
 git clone https://github.com/liaoh265-spec/weblog-sentry.git
