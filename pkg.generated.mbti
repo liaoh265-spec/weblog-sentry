@@ -1,0 +1,70 @@
+// Generated file, DON'T EDIT IT
+package "liaoh265-spec/weblog-sentry"
+
+// Values
+pub fn analyze(Array[String]) -> Report
+
+pub fn analyze_text(String) -> Report
+
+pub fn analyze_with_config(Array[String], Config) -> Report
+
+pub fn check_entry(LogEntry) -> Array[Finding]
+
+pub fn default_config() -> Config
+
+pub fn findings_by_rule(Report) -> Array[(String, String, Int32)]
+
+pub fn normalize_path(String) -> String
+
+pub fn parse_line(String) -> LogEntry?
+
+pub fn parse_lines(Array[String]) -> (Array[LogEntry], Int32)
+
+pub fn percent_decode(String) -> String
+
+pub fn render_report(Report) -> String
+
+pub let sample_log : String
+
+pub fn split_lines(String) -> Array[String]
+
+pub fn top_offenders(Report, Int32) -> Array[(String, Int32)]
+
+// Errors
+
+// Types and methods
+pub(all) struct Config {
+  error_burst_threshold : Int32
+  server_error_threshold : Int32
+}
+
+pub(all) struct Finding {
+  rule : String
+  severity : String
+  ip : String
+  detail : String
+}
+
+pub(all) struct LogEntry {
+  ip : String
+  time : String
+  method : String
+  path : String
+  protocol : String
+  status : Int32
+  bytes : Int32
+  referer : String
+  user_agent : String
+  raw : String
+}
+
+pub(all) struct Report {
+  total : Int32
+  parsed : Int32
+  malformed : Int32
+  findings : Array[Finding]
+}
+
+// Type aliases
+
+// Traits

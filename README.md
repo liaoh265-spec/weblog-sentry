@@ -1,5 +1,7 @@
 # weblog-sentry
 
+[![CI](https://github.com/liaoh265-spec/weblog-sentry/actions/workflows/ci.yml/badge.svg)](https://github.com/liaoh265-spec/weblog-sentry/actions/workflows/ci.yml)
+
 用 MoonBit 写的 Web 访问日志安全分析库 + 命令行演示：解析 Nginx / Apache
 combined 格式日志，自动检测 SQL 注入、XSS、路径穿越、敏感文件探测、
 扫描器、登录爆破等可疑请求，并输出汇总报告。
@@ -44,19 +46,37 @@ weblog-sentry 把最常见的 Web 攻击特征做成一组命名规则，跑一�
 
 阈值可通过 `Config` 调整（`analyze_with_config`）。
 
-## 运行
+## 安装
 
-需要 [MoonBit 工具链](https://www.moonbitlang.com/download/)。
+需要 [MoonBit 工具链](https://www.moonbitlang.com/download/)，
+**moonc 版本不低于 1.0.0-rc3**（可用 `moon version --all` 查看）。
+
+作为库加入你的 MoonBit 项目（发布到
+[mooncakes.io](https://mooncakes.io) 后可用）：
+
+```bash
+moon add liaoh265-spec/weblog-sentry
+```
+
+在此之前，也可以克隆本仓库后在本地直接运行 / 引用：
+
+```bash
+git clone https://github.com/liaoh265-spec/weblog-sentry.git
+cd weblog-sentry
+```
+
+## 运行
 
 ```bash
 # 跑演示（分析内置样例日志，与 examples/access.log 内容一致）
 moon run cmd/main
 
-# 跑单元测试
+# 跑单元测试（16 个，覆盖全部检测规则与报告 API）
 moon test
 
-# 只做类型检查
+# 类型检查与构建
 moon check
+moon build
 ```
 
 演示输出（节选）：
@@ -100,8 +120,11 @@ let report2 = @sentry.analyze_with_config(lines, config)
 
 ```
 weblog-sentry/
+├── .github/workflows/ci.yml  # CI：check / build / test（Linux/macOS/Windows）
+├── .moonignore               # 发布到 mooncakes.io 时排除的文件
 ├── moon.mod                  # 模块元数据
 ├── moon.pkg                  # 根包（无外部依赖）
+├── pkg.generated.mbti        # 生成的公开接口（moon info）
 ├── types.mbt                 # LogEntry / Finding / Report / Config
 ├── text.mbt                  # 字符串工具、百分号解码、路径归一化
 ├── parse.mbt                 # combined 日志解析器
