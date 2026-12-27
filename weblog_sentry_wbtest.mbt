@@ -36,12 +36,12 @@ test "parse a combined log line" {
 
 ///|
 test "malformed lines are rejected, not fatal" {
-  inspect(parse_line("hello world").is_none(), content="true")
-  inspect(parse_line("").is_none(), content="true")
+  inspect(parse_line("hello world") is None, content="true")
+  inspect(parse_line("") is None, content="true")
   inspect(
     parse_line(
       "10.0.0.1 - - [25/Dec/2026:09:09:00 +0800] \"GET /x HTTP/1.1\" abc xyz",
-    ).is_none(),
+    ) is None,
     content="true",
   )
   let (entries, malformed) = parse_lines([
@@ -159,4 +159,112 @@ test "sample log end to end" {
   let tops = top_offenders(report, 1)
   inspect(tops.length(), content="1")
   inspect(tops[0].0, content="198.51.100.25")
+}
+
+///|
+test "server error cluster aggregate rule" {
+  let lines : Array[String] = []
+  for i in 0..<5 {
+    lines.push(
+      "203.0.113.77 - - [25/Dec/2026:09:11:0" +
+      i.to_string() +
+      " +0800] \"GET /api/data HTTP/1.1\" 500 64 \"-\" \"Mozilla/5.0\"",
+    )
+  }
+  let report = analyze(lines)
+  inspect(has_rule(report.findings, "server-error-cluster"), content="true")
+  // below the default threshold of 5: no cluster
+  let small = analyze([lines[0], lines[1], lines[2], lines[3]])
+  inspect(has_rule(small.findings, "server-error-cluster"), content="false")
+  // 5xx from different IPs do not aggregate into one cluster
+  let spread = analyze([
+    "203.0.113.1 - - [25/Dec/2026:09:11:00 +0800] \"GET /api HTTP/1.1\" 502 64 \"-\" \"Mozilla/5.0\"",
+    "203.0.113.2 - - [25/Dec/2026:09:11:01 +0800] \"GET /api HTTP/1.1\" 502 64 \"-\" \"Mozilla/5.0\"",
+    "203.0.113.3 - - [25/Dec/2026:09:11:02 +0800] \"GET /api HTTP/1.1\" 503 64 \"-\" \"Mozilla/5.0\"",
+    "203.0.113.4 - - [25/Dec/2026:09:11:03 +0800] \"GET /api HTTP/1.1\" 503 64 \"-\" \"Mozilla/5.0\"",
+    "203.0.113.5 - - [25/Dec/2026:09:11:04 +0800] \"GET /api HTTP/1.1\" 504 64 \"-\" \"Mozilla/5.0\"",
+  ])
+  inspect(has_rule(spread.findings, "server-error-cluster"), content="false")
+}
+
+///|
+test "findings_by_rule groups and sorts by severity" {
+  let report = analyze_text(sample_log)
+  let groups = findings_by_rule(report)
+  // every finding is counted exactly once across the groups
+  let mut total = 0
+  let mut i = 0
+  while i < groups.length() {
+    total = total + groups[i].2
+    i = i + 1
+  }
+  inspect(total, content=report.findings.length().to_string())
+  // the only critical rule sorts first
+  inspect(groups[0].0, content="sql-injection")
+  inspect(groups[0].1, content="critical")
+  inspect(groups[0].2, content="2")
+  // sensitive-file-probe is the most frequent rule in the sample
+  let mut probe_count = 0
+  let mut j = 0
+  while j < groups.length() {
+    if groups[j].0 == "sensitive-file-probe" {
+      probe_count = groups[j].2
+      inspect(groups[j].1, content="medium")
+    }
+    j = j + 1
+  }
+  inspect(probe_count, content="4")
+  // no findings -> no groups
+  let clean = analyze([
+    "192.168.1.10 - - [25/Dec/2026:09:00:00 +0800] \"GET / HTTP/1.1\" 200 100 \"-\" \"Mozilla/5.0\"",
+  ])
+  inspect(findings_by_rule(clean).length(), content="0")
+}
+
+///|
+test "render_report summarises findings" {
+  let report = analyze_text(sample_log)
+  let text = render_report(report)
+  inspect(text.contains("=== weblog-sentry report ==="), content="true")
+  inspect(text.contains("lines: 24  parsed: 22  malformed: 2"), content="true")
+  inspect(text.contains("-- findings by rule --"), content="true")
+  inspect(text.contains("sql-injection"), content="true")
+  inspect(text.contains("-- top offending IPs --"), content="true")
+  inspect(text.contains("198.51.100.25"), content="true")
+  inspect(text.contains("-- details --"), content="true")
+  // clean traffic renders the empty-state message instead
+  let clean = analyze([
+    "192.168.1.10 - - [25/Dec/2026:09:00:00 +0800] \"GET / HTTP/1.1\" 200 100 \"-\" \"Mozilla/5.0\"",
+  ])
+  let clean_text = render_report(clean)
+  inspect(clean_text.contains("findings: 0"), content="true")
+  inspect(
+    clean_text.contains("No suspicious activity detected."),
+    content="true",
+  )
+}
+
+///|
+test "analyze_with_config honours custom thresholds" {
+  let lines = [
+    "203.0.113.55 - - [25/Dec/2026:09:12:00 +0800] \"POST /login HTTP/1.1\" 401 64 \"-\" \"Mozilla/5.0\"",
+    "203.0.113.55 - - [25/Dec/2026:09:12:01 +0800] \"POST /login HTTP/1.1\" 401 64 \"-\" \"Mozilla/5.0\"",
+    "203.0.113.55 - - [25/Dec/2026:09:12:02 +0800] \"POST /login HTTP/1.1\" 403 64 \"-\" \"Mozilla/5.0\"",
+    "203.0.113.55 - - [25/Dec/2026:09:12:03 +0800] \"GET /api HTTP/1.1\" 503 64 \"-\" \"Mozilla/5.0\"",
+    "203.0.113.55 - - [25/Dec/2026:09:12:04 +0800] \"GET /api HTTP/1.1\" 503 64 \"-\" \"Mozilla/5.0\"",
+  ]
+  // default thresholds (8 / 5) are not reached
+  let by_default = analyze(lines)
+  inspect(has_rule(by_default.findings, "error-burst"), content="false")
+  inspect(
+    has_rule(by_default.findings, "server-error-cluster"),
+    content="false",
+  )
+  // lowered thresholds (3 / 2) trigger both aggregate rules
+  let config = { error_burst_threshold: 3, server_error_threshold: 2 }
+  let custom = analyze_with_config(lines, config)
+  inspect(has_rule(custom.findings, "error-burst"), content="true")
+  inspect(has_rule(custom.findings, "server-error-cluster"), content="true")
+  inspect(custom.parsed, content="5")
+  inspect(custom.malformed, content="0")
 }
