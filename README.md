@@ -24,11 +24,16 @@ weblog-sentry 把最常见的 Web 攻击特征做成一组命名规则，跑一�
 - **解析** combined 格式：IP、时间、方法、路径、协议、状态码、字节数、
   referer、user-agent；格式损坏的行会被跳过并计数，不会让整个分析崩掉
 - **路径归一化**：百分号解码两次（防双重编码绕过，如 `%252e%252e%252f`）、
-  反斜杠折叠、转小写后再匹配规则
+  反斜杠折叠、转小写后再匹配规则；SQL 注释分隔（`union/**/select`）、
+  tab 分隔、查询串里的 `+`（表单编码空格）也会归一成空格，
+  但路径部分的 `+` 保持字面加号（如 `/files/a+b.txt`）
+- **多字段扫描**：SQL 注入 / XSS 载荷同时扫 path、referer、user-agent
+  （存储型 XSS 和日志投毒常藏在后两个字段），同一规则每条日志只报一次
 - **单请求规则**（见下表）
 - **聚合规则**：同一 IP 大量 401/403/404（爆破/探测）、大量 5xx（fuzzing）
 - **报告**：总行数 / 解析成功 / 损坏行、按规则和严重程度分组的发现数、
-  攻击 IP 排行、逐条明细
+  攻击 IP 排行、逐条明细；也有 JSON 输出（`render_json` / CLI `--json`），
+  方便接 jq、SIEM 等其他工具
 
 ## 检测规则
 
@@ -52,7 +57,7 @@ weblog-sentry 把最常见的 Web 攻击特征做成一组命名规则，跑一�
 **moonc 版本不低于 1.0.0-rc3**（可用 `moon version --all` 查看）。
 
 已发布到 [mooncakes.io](https://mooncakes.io/docs/liaoh265-spec/weblog-sentry)
-（liaoh265-spec/weblog-sentry 0.1.0）。作为库加入你的 MoonBit 项目：
+（liaoh265-spec/weblog-sentry 0.2.0）。作为库加入你的 MoonBit 项目：
 
 ```bash
 moon add liaoh265-spec/weblog-sentry
@@ -71,7 +76,10 @@ cd weblog-sentry
 # 跑演示（分析内置样例日志，与 examples/access.log 内容一致）
 moon run cmd/main
 
-# 跑单元测试（16 个，覆盖全部检测规则与报告 API）
+# JSON 报告输出
+moon run cmd/main -- --json
+
+# 跑单元测试（19 个，覆盖全部检测规则与报告 API）
 moon test
 
 # 类型检查与构建
@@ -114,13 +122,20 @@ let report2 = @sentry.analyze_with_config(lines, config)
 
 主要 API：`parse_line`、`parse_lines`、`percent_decode`、`normalize_path`、
 `check_entry`、`analyze`、`analyze_text`、`analyze_with_config`、
-`findings_by_rule`、`top_offenders`、`render_report`。
+`findings_by_rule`、`top_offenders`、`render_report`、`render_json`。
+
+> **0.2.0 破坏性变更**：`LogEntry.method` 改名为 `LogEntry.http_method`
+> （`method` 是 MoonBit 保留字，原字段名会触发编译警告）。
+> 从 0.1.0 升级时请把 `.method` 改成 `.http_method`，其余 API 不变。
+> 0.2.0 同时新增 `render_json`、referer/user-agent 载荷扫描，
+> 并补上 `+` / tab / SQL 注释分隔的注入绕过。开发过程见
+> [DEVLOG.md](DEVLOG.md)。
 
 ## 项目结构
 
 ```
 weblog-sentry/
-├── .github/workflows/ci.yml  # CI：check / build / test（Linux/macOS/Windows）
+├── .github/workflows/ci.yml  # CI：fmt / check --deny-warn / build / test（三系统）
 ├── .moonignore               # 发布到 mooncakes.io 时排除的文件
 ├── moon.mod                  # 模块元数据
 ├── moon.pkg                  # 根包（无外部依赖）
@@ -133,15 +148,16 @@ weblog-sentry/
 ├── sample.mbt                # 内置样例日志
 ├── weblog_sentry_wbtest.mbt  # 单元测试
 ├── cmd/main/                 # 演示 CLI（moon run cmd/main）
-└── examples/access.log       # 样例日志文件
+├── examples/access.log       # 样例日志文件
+└── DEVLOG.md                 # 开发日志：过程、AI 使用与设计取舍
 ```
 
 ## 路线图
 
 - [ ] 从文件 / stdin 读取日志（等 core 文件 IO 稳定后接入）
-- [ ] JSON 报告输出，方便接其他工具
+- [x] JSON 报告输出，方便接其他工具（0.2.0）
 - [ ] 时间窗口内的爆破检测（现在是全量计数）
-- [ ] 更多规则：命令注入、SSRF、文件上传绕过、异常 referer
+- [ ] 更多规则：命令注入、SSRF、文件上传绕过
 
 ## License
 

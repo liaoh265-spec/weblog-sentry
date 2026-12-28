@@ -25,7 +25,7 @@ test "parse a combined log line" {
   )
   inspect(e.ip, content="203.0.113.7")
   inspect(e.time, content="10/Oct/2026:13:55:36 +0800")
-  inspect(e.method, content="GET")
+  inspect(e.http_method, content="GET")
   inspect(e.path, content="/index.html")
   inspect(e.protocol, content="HTTP/1.1")
   inspect(e.status, content="200")
@@ -41,7 +41,8 @@ test "malformed lines are rejected, not fatal" {
   inspect(
     parse_line(
       "10.0.0.1 - - [25/Dec/2026:09:09:00 +0800] \"GET /x HTTP/1.1\" abc xyz",
-    ) is None,
+    )
+    is None,
     content="true",
   )
   let (entries, malformed) = parse_lines([
@@ -261,10 +262,88 @@ test "analyze_with_config honours custom thresholds" {
     content="false",
   )
   // lowered thresholds (3 / 2) trigger both aggregate rules
-  let config = { error_burst_threshold: 3, server_error_threshold: 2 }
+  let config = { error_burst_threshold: 3, server_error_threshold: 2, }
   let custom = analyze_with_config(lines, config)
   inspect(has_rule(custom.findings, "error-burst"), content="true")
   inspect(has_rule(custom.findings, "server-error-cluster"), content="true")
   inspect(custom.parsed, content="5")
   inspect(custom.malformed, content="0")
+}
+
+///|
+fn count_rule(findings : Array[Finding], rule : String) -> Int32 {
+  let mut n = 0
+  let mut i = 0
+  while i < findings.length() {
+    if findings[i].rule == rule {
+      n = n + 1
+    }
+    i = i + 1
+  }
+  n
+}
+
+///|
+test "sqli separator bypasses are normalised" {
+  // '+' is a form-encoded space inside the query string
+  let plus = entry_of(
+    "1.2.3.4 - - [25/Dec/2026:09:00:00 +0800] \"GET /item?id=1+union+select+password HTTP/1.1\" 200 10 \"-\" \"Mozilla/5.0\"",
+  )
+  inspect(has_rule(check_entry(plus), "sql-injection"), content="true")
+  // tab (%09) as the separator
+  let tab = entry_of(
+    "1.2.3.4 - - [25/Dec/2026:09:00:00 +0800] \"GET /item?id=1%09union%09select%09password HTTP/1.1\" 200 10 \"-\" \"Mozilla/5.0\"",
+  )
+  inspect(has_rule(check_entry(tab), "sql-injection"), content="true")
+  // SQL comment as the separator
+  let comment = entry_of(
+    "1.2.3.4 - - [25/Dec/2026:09:00:00 +0800] \"GET /item?id=1/**/union/**/select/**/password HTTP/1.1\" 200 10 \"-\" \"Mozilla/5.0\"",
+  )
+  inspect(has_rule(check_entry(comment), "sql-injection"), content="true")
+  // '+' in the path part stays a literal plus, not a space
+  inspect(
+    normalize_path("/files/a+b.txt?q=hello+world"),
+    content="/files/a+b.txt?q=hello world",
+  )
+  let normal = entry_of(
+    "192.168.1.10 - - [25/Dec/2026:09:00:00 +0800] \"GET /files/a+b.txt?q=hello+world HTTP/1.1\" 200 100 \"-\" \"Mozilla/5.0\"",
+  )
+  inspect(check_entry(normal).length(), content="0")
+}
+
+///|
+test "sqli and xss payloads in referer and user-agent" {
+  // XSS payload riding in the referer
+  let ref_xss = entry_of(
+    "1.2.3.4 - - [25/Dec/2026:09:00:00 +0800] \"GET / HTTP/1.1\" 200 10 \"https://evil.example/?q=%3Cscript%3Ealert(1)\" \"Mozilla/5.0\"",
+  )
+  inspect(has_rule(check_entry(ref_xss), "xss"), content="true")
+  // SQLi payload riding in the user-agent
+  let ua_sqli = entry_of(
+    "1.2.3.4 - - [25/Dec/2026:09:00:00 +0800] \"GET / HTTP/1.1\" 200 10 \"-\" \"Mozilla/5.0 union+select password\"",
+  )
+  inspect(has_rule(check_entry(ua_sqli), "sql-injection"), content="true")
+  // same payload in path and user-agent fires the rule only once
+  let both = entry_of(
+    "1.2.3.4 - - [25/Dec/2026:09:00:00 +0800] \"GET /item?id=1+union+select HTTP/1.1\" 200 10 \"-\" \"union select\"",
+  )
+  inspect(count_rule(check_entry(both), "sql-injection"), content="1")
+}
+
+///|
+test "render_json output and escaping" {
+  let report = analyze_text(sample_log)
+  let json = render_json(report)
+  inspect(json.contains("\"total\": 24"), content="true")
+  inspect(json.contains("\"parsed\": 22"), content="true")
+  inspect(json.contains("\"malformed\": 2"), content="true")
+  inspect(json.contains("\"rule\": \"sql-injection\""), content="true")
+  inspect(json.contains("\"severity\": \"critical\""), content="true")
+  // clean traffic renders an empty findings array
+  let clean = analyze([
+    "192.168.1.10 - - [25/Dec/2026:09:00:00 +0800] \"GET / HTTP/1.1\" 200 100 \"-\" \"Mozilla/5.0\"",
+  ])
+  inspect(render_json(clean).contains("\"findings\": []"), content="true")
+  // quotes, backslashes and newlines are escaped
+  inspect(json_escape("a\"b\\c\nd"), content="a\\\"b\\\\c\\nd")
 }

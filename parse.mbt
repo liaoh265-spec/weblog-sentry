@@ -53,7 +53,7 @@ pub fn parse_line(line : String) -> LogEntry? {
   if parts.length() < 2 {
     return None
   }
-  let method = parts[0]
+  let http_method = parts[0]
   let path = parts[1]
   let protocol = if parts.length() >= 3 { parts[2] } else { "" }
   // status bytes, between the request and the referer quote.
@@ -82,7 +82,7 @@ pub fn parse_line(line : String) -> LogEntry? {
   Some({
     ip,
     time,
-    method,
+    http_method,
     path,
     protocol,
     status,

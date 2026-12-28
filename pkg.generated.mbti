@@ -22,6 +22,8 @@ pub fn parse_lines(Array[String]) -> (Array[LogEntry], Int32)
 
 pub fn percent_decode(String) -> String
 
+pub fn render_json(Report) -> String
+
 pub fn render_report(Report) -> String
 
 pub let sample_log : String
@@ -48,7 +50,7 @@ pub(all) struct Finding {
 pub(all) struct LogEntry {
   ip : String
   time : String
-  method : String
+  http_method : String
   path : String
   protocol : String
   status : Int32

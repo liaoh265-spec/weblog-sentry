@@ -127,3 +127,88 @@ pub fn render_report(report : Report) -> String {
   }
   out
 }
+
+///|
+/// Escape a string for inclusion in JSON output: quotes,
+/// backslashes and control characters are escaped, everything
+/// else (including non-ASCII text) passes through unchanged.
+fn json_escape(s : String) -> String {
+  let mut out = ""
+  let mut i = 0
+  while i < s.length() {
+    let c = code_at(s, i)
+    if c == code_quote {
+      out = out + "\\\""
+    } else if c == code_backslash {
+      out = out + "\\\\"
+    } else if c == 10 {
+      out = out + "\\n"
+    } else if c == 13 {
+      out = out + "\\r"
+    } else if c == code_tab {
+      out = out + "\\t"
+    } else if c < 32 {
+      out = out + "\\u00" + hex_digit(c / 16) + hex_digit(c % 16)
+    } else {
+      out = out + slice(s, i, i + 1)
+    }
+    i = i + 1
+  }
+  out
+}
+
+///|
+fn hex_digit(n : Int32) -> String {
+  if n < 10 {
+    n.to_string()
+  } else if n == 10 {
+    "a"
+  } else if n == 11 {
+    "b"
+  } else if n == 12 {
+    "c"
+  } else if n == 13 {
+    "d"
+  } else if n == 14 {
+    "e"
+  } else {
+    "f"
+  }
+}
+
+///|
+/// Render the report as JSON, for piping into other tools
+/// (jq, SIEM ingestion, dashboards). Pure function of the
+/// report, same data as render_report's summary + details.
+pub fn render_json(report : Report) -> String {
+  let mut out = "{\n"
+  out = out + "  \"total\": " + report.total.to_string() + ",\n"
+  out = out + "  \"parsed\": " + report.parsed.to_string() + ",\n"
+  out = out + "  \"malformed\": " + report.malformed.to_string() + ",\n"
+  if report.findings.length() == 0 {
+    out = out + "  \"findings\": []\n"
+  } else {
+    out = out + "  \"findings\": [\n"
+    let mut i = 0
+    while i < report.findings.length() {
+      let f = report.findings[i]
+      out = out +
+        "    {\"rule\": \"" +
+        json_escape(f.rule) +
+        "\", \"severity\": \"" +
+        json_escape(f.severity) +
+        "\", \"ip\": \"" +
+        json_escape(f.ip) +
+        "\", \"detail\": \"" +
+        json_escape(f.detail) +
+        "\"}"
+      if i + 1 < report.findings.length() {
+        out = out + ","
+      }
+      out = out + "\n"
+      i = i + 1
+    }
+    out = out + "  ]\n"
+  }
+  out + "}\n"
+}

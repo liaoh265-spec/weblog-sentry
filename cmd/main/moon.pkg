@@ -1,5 +1,6 @@
 import {
   "liaoh265-spec/weblog-sentry" @sentry,
+  "moonbitlang/core/env",
 }
 
 pkgtype(kind: "executable")

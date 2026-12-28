@@ -172,22 +172,92 @@ pub fn percent_decode(s : String) -> String {
 }
 
 ///|
-/// Normalise a request path for rule matching: decode twice
+/// Normalise a string for rule matching: percent-decode twice
 /// (catches double-encoded attacks such as %252e%252e%252f),
-/// fold backslashes to slashes, and lower-case everything.
-pub fn normalize_path(path : String) -> String {
-  let decoded = percent_decode(percent_decode(path))
+/// fold backslashes to slashes, turn SQL comment separators
+/// (/* ... */) and other whitespace (tab, CR, LF, VT, FF) into
+/// single spaces, collapse runs of spaces, and lower-case.
+///
+/// When `plus_as_space` is false, '+' is only treated as a space
+/// after the first '?' (the query string, where '+' is the
+/// form-encoding for a space); in the path part '+' stays a
+/// literal plus, so /files/a+b.txt is not mangled. When true
+/// (used for user-agent values, which have no path/query split),
+/// every '+' becomes a space.
+fn normalize_for_match(s : String, plus_as_space : Bool) -> String {
+  let decoded = percent_decode(percent_decode(s))
   let mut out = ""
   let mut i = 0
+  let mut in_query = false
+  let mut last_was_space = false
   while i < decoded.length() {
-    if code_at(decoded, i) == code_backslash {
+    let c = code_at(decoded, i)
+    // SQL comment separator: /* ... */ counts as whitespace,
+    // so union/**/select and union/*x*/select match "union select".
+    if c == code_slash &&
+      i + 1 < decoded.length() &&
+      code_at(decoded, i + 1) == 42 {
+      let mut j = i + 2
+      let mut closed = -1
+      while j + 1 < decoded.length() {
+        if code_at(decoded, j) == 42 && code_at(decoded, j + 1) == code_slash {
+          closed = j
+          j = decoded.length()
+        } else {
+          j = j + 1
+        }
+      }
+      if closed >= 0 {
+        if !last_was_space {
+          out = out + " "
+          last_was_space = true
+        }
+        i = closed + 2
+      } else {
+        out = out + slice(decoded, i, i + 1)
+        last_was_space = false
+        i = i + 1
+      }
+    } else if c == code_space ||
+      c == code_tab ||
+      c == 10 ||
+      c == 11 ||
+      c == 12 ||
+      c == 13 {
+      if !last_was_space {
+        out = out + " "
+        last_was_space = true
+      }
+      i = i + 1
+    } else if c == 43 && (plus_as_space || in_query) {
+      // '+' as form-encoded space (query string / user-agent)
+      if !last_was_space {
+        out = out + " "
+        last_was_space = true
+      }
+      i = i + 1
+    } else if c == code_backslash {
       out = out + "/"
+      last_was_space = false
+      i = i + 1
     } else {
+      if c == 63 {
+        in_query = true
+      }
       out = out + slice(decoded, i, i + 1)
+      last_was_space = false
+      i = i + 1
     }
-    i = i + 1
   }
   out.to_lower()
+}
+
+///|
+/// Normalise a request path (with query string) for rule
+/// matching. See normalize_for_match for the exact rules;
+/// '+' is a space only inside the query part.
+pub fn normalize_path(path : String) -> String {
+  normalize_for_match(path, false)
 }
 
 ///|

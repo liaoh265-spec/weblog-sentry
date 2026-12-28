@@ -5,7 +5,7 @@
 pub(all) struct LogEntry {
   ip : String
   time : String
-  method : String
+  http_method : String
   path : String
   protocol : String
   status : Int32

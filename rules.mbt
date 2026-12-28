@@ -50,27 +50,62 @@ fn finding(
 }
 
 ///|
+/// First (field, pattern, raw_value) among the scanned fields
+/// whose normalised value matches a pattern, or ("", "", "").
+/// Fields are checked in order, so a payload in the path is
+/// reported before the same payload in referer / user-agent,
+/// and each rule fires at most once per entry.
+fn first_field_match(
+  fields : Array[(String, String, String)],
+  patterns : Array[String],
+) -> (String, String, String) {
+  let mut i = 0
+  while i < fields.length() {
+    let hit = first_match(fields[i].1, patterns)
+    if hit.length() > 0 {
+      return (fields[i].0, hit, fields[i].2)
+    }
+    i = i + 1
+  }
+  ("", "", "")
+}
+
+///|
+fn matched_detail(hit : (String, String, String)) -> String {
+  if hit.0 == "path" {
+    "matched \"" + hit.1 + "\" in " + hit.2
+  } else {
+    "matched \"" + hit.1 + "\" in " + hit.0 + " " + hit.2
+  }
+}
+
+///|
 /// Run all single-request rules against one entry.
+/// SQLi / XSS payloads are scanned in the path, the referer
+/// and the user-agent (all normalised the same way), because
+/// stored-XSS and log-poisoning payloads often ride in those
+/// header fields. Traversal / sensitive-file rules stay
+/// path-only, where those patterns are meaningful.
 pub fn check_entry(entry : LogEntry) -> Array[Finding] {
   let out : Array[Finding] = []
   let path = normalize_path(entry.path)
   let ua = entry.user_agent.to_lower()
-  let sqli = first_match(path, sqli_patterns)
-  if sqli.length() > 0 {
-    out.push(
-      finding(
-        "sql-injection",
-        "critical",
-        entry,
-        "matched \"" + sqli + "\" in " + entry.path,
-      ),
-    )
+  let fields : Array[(String, String, String)] = [
+    ("path", path, entry.path),
+    ("referer", normalize_path(entry.referer), entry.referer),
+    (
+      "user-agent",
+      normalize_for_match(entry.user_agent, true),
+      entry.user_agent,
+    ),
+  ]
+  let sqli = first_field_match(fields, sqli_patterns)
+  if sqli.1.length() > 0 {
+    out.push(finding("sql-injection", "critical", entry, matched_detail(sqli)))
   }
-  let xss = first_match(path, xss_patterns)
-  if xss.length() > 0 {
-    out.push(
-      finding("xss", "high", entry, "matched \"" + xss + "\" in " + entry.path),
-    )
+  let xss = first_field_match(fields, xss_patterns)
+  if xss.1.length() > 0 {
+    out.push(finding("xss", "high", entry, matched_detail(xss)))
   }
   let traversal = first_match(path, traversal_patterns)
   if traversal.length() > 0 {
@@ -105,27 +140,27 @@ pub fn check_entry(entry : LogEntry) -> Array[Finding] {
       ),
     )
   }
-  if entry.method == "TRACE" || entry.method == "CONNECT" {
+  if entry.http_method == "TRACE" || entry.http_method == "CONNECT" {
     out.push(
       finding(
         "dangerous-method",
         "medium",
         entry,
-        "HTTP method " + entry.method + " " + entry.path,
+        "HTTP method " + entry.http_method + " " + entry.path,
       ),
     )
-  } else if first_match(entry.method, common_methods) != entry.method {
-    // first_match returns the method itself only for exact entries
+  } else if first_match(entry.http_method, common_methods) != entry.http_method {
+    // first_match returns the http_method itself only for exact entries
     // that appear verbatim; anything else is unusual. Guard against
     // substring false-positives (e.g. "GETX" contains "GET") by
     // also requiring equal length, handled by the check above
-    // because the returned needle would be shorter than the method.
+    // because the returned needle would be shorter than the http_method.
     out.push(
       finding(
         "unusual-method",
         "low",
         entry,
-        "HTTP method " + entry.method + " " + entry.path,
+        "HTTP method " + entry.http_method + " " + entry.path,
       ),
     )
   }
